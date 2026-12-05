@@ -457,11 +457,14 @@ def read_codex(since_ms=0):
 
 
 # --- Plan limits (5 h / weekly windows) ---
-# Live from each vendor's usage endpoint with the CLI's own OAuth token, sent only to that vendor. Tokens are never
-# refreshed here: refresh tokens are single-use, so refreshing would log the CLI out. Codex falls back to its last
-# local snapshot when its token has expired.
+# Live from each vendor's usage endpoint with the CLI's own OAuth token, sent only to that vendor.
+# Claude's accessToken expires every 8 h; when it does, _claude_refresh exchanges the refreshToken at Anthropic's
+# OAuth endpoint and atomically writes the rotated tokens back to ~/.claude/.credentials.json so the CLI stays signed in.
+# Codex falls back to its last local snapshot when its token has expired.
 CODEX_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage"
 CLAUDE_USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
+CLAUDE_TOKEN_URL = "https://platform.claude.com/v1/oauth/token"
+CLAUDE_CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
 CLAUDE_CREDENTIALS = HOME / ".claude" / ".credentials.json"
 
 
@@ -488,11 +491,43 @@ def _codex_live(now_ms):
     return {"plan": d.get("plan_type"), "ts": now_ms, "windows": wins}
 
 
-def _claude_live(now_ms):
-    c = json.loads(CLAUDE_CREDENTIALS.read_text(encoding="utf-8"))["claudeAiOauth"]
-    if c.get("expiresAt", 0) <= now_ms:
+def _claude_refresh(creds, now_ms):
+    """Exchange an expired Claude OAuth refreshToken and atomically save the rotated tokens back to CLAUDE_CREDENTIALS."""
+    import urllib.request
+    c = creds["claudeAiOauth"]
+    rt = c.get("refreshToken")
+    if not rt or (c.get("refreshTokenExpiresAt") and c["refreshTokenExpiresAt"] <= now_ms):
         raise PermissionError("token expired")
-    d = _get_json(CLAUDE_USAGE_URL, c["accessToken"], {"anthropic-beta": "oauth-2025-04-20"})
+    body = json.dumps({"grant_type": "refresh_token", "refresh_token": rt, "client_id": CLAUDE_CLIENT_ID}).encode("utf-8")
+    req = urllib.request.Request(CLAUDE_TOKEN_URL, data=body,
+                                 headers={"Content-Type": "application/json", "User-Agent": "tokscale-tray"})
+    with urllib.request.urlopen(req, timeout=8) as r:
+        tok = json.loads(r.read())
+    if not tok.get("access_token"):
+        raise PermissionError("token refresh failed")
+    c["accessToken"] = tok["access_token"]
+    if tok.get("refresh_token"):
+        c["refreshToken"] = tok["refresh_token"]
+    c["expiresAt"] = int(now_ms + float(tok.get("expires_in") or 28800) * 1000)
+    save_json(CLAUDE_CREDENTIALS, creds)
+    return c
+
+
+def _claude_live(now_ms):
+    creds = json.loads(CLAUDE_CREDENTIALS.read_text(encoding="utf-8"))
+    c = creds["claudeAiOauth"]
+    refreshed = False
+    if c.get("expiresAt", 0) <= now_ms + 60_000:
+        c = _claude_refresh(creds, now_ms)
+        refreshed = True
+    try:
+        d = _get_json(CLAUDE_USAGE_URL, c["accessToken"], {"anthropic-beta": "oauth-2025-04-20"})
+    except OSError as e:
+        if getattr(e, "code", None) == 401 and not refreshed and c.get("refreshToken"):
+            c = _claude_refresh(creds, now_ms)
+            d = _get_json(CLAUDE_USAGE_URL, c["accessToken"], {"anthropic-beta": "oauth-2025-04-20"})
+        else:
+            raise
     wins = [_window(m, w.get("utilization"), _iso_ms(w["resets_at"]) if w.get("resets_at") else 0, now_ms)
             for k, m in (("five_hour", 300), ("seven_day", 10080)) if (w := d.get(k))]
     return {"plan": c.get("subscriptionType"), "ts": now_ms, "windows": wins}
@@ -592,7 +627,8 @@ def _limit(client, live, now_ms, cache, fallback=None, force=False):
     `cache[client]` = {next: no call before (ms), at: last call, entry: last answer, good: last live answer}; updated
     in place. `force` (a manual refresh) skips the TTL, never a failure's backoff."""
     c = cache.get(client) or {}
-    hold = c.get("at", 0) + FORCE_GAP_MS if force and not c.get("fails") else c.get("next", 0)
+    rate_limited = c.get("fails") and (c.get("entry") or {}).get("error") == "trop de requêtes"
+    hold = c.get("at", 0) + FORCE_GAP_MS if force and not rate_limited else c.get("next", 0)
     if now_ms < hold and c.get("entry"):
         return _expire(c["entry"], now_ms)
     wait, fails = LIMITS_TTL_MS, 0

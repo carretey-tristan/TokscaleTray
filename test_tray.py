@@ -77,6 +77,15 @@ assert len(calls) == 2 and not r["live"] and r["error"] == "trop de requêtes" a
 assert data._limit("Claude", fake_live, t0 + data.LIMITS_TTL_MS + 600_000, cache) and len(calls) == 2  # Retry-After 15 min
 assert data._limit("Claude", fake_live, t0 + data.LIMITS_TTL_MS + 660_000, cache, force=True) and len(calls) == 2  # backoff holds
 assert data._limit("Claude", fake_live, t0 + 2 * 3_600_000, cache)["windows"][0]["used"] == 0  # reset passed meanwhile
+# non-429 error (e.g. connexion expirée): manual refresh (force=True) retries once FORCE_GAP_MS passed
+err_calls, err_cache = [], {}
+def flaky(now):
+    err_calls.append(now)
+    if len(err_calls) == 1:
+        raise PermissionError("token expired")
+    return {"plan": "pro", "ts": now, "windows": [data._window(300, 12, now + 3_600_000, now)]}
+assert data._limit("Claude", flaky, t0, err_cache)["error"] == "connexion expirée"
+assert data._limit("Claude", flaky, t0 + 60_000, err_cache, force=True)["live"] and len(err_calls) == 2
 
 # Antigravity quotas (its quota screen): per model group a 5-hour and a weekly bucket; an omitted remainingFraction is
 # an exhausted bucket, no resetTime a bucket not started; one limits entry per group; when Antigravity is closed the

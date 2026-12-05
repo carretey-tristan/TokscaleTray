@@ -128,8 +128,10 @@ The ChatGPT plan's limits (read through Codex) are listed as "ChatGPT"; usage st
 
 Queried live from each vendor's usage endpoint — at most once per 5 min per vendor, through `limits_cache.json`
 shared by the tray and the panel; after a failure it backs off 10 then 20 min (the 429 quota is shared with
-Claude Code / Desktop; Retry-After is honoured) — with the sign-in already on this PC; each token is sent
-only to its own vendor and never refreshed by this app (that would log the CLI out).
+Claude Code / Desktop; Retry-After is honoured; manual refresh still retries after non-429 errors) — with the sign-in
+already on this PC; each token is sent only to its own vendor. When Claude's 8 h access token expires, it is refreshed
+via Anthropic's OAuth endpoint and the rotated tokens are atomically written back to `~/.claude/.credentials.json` so
+the CLI stays signed in.
 
 | Client | Token | Endpoint |
 |--------|-------|----------|
