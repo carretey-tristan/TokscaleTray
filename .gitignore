@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# Build & executables
+build/
+dist/
+*.spec
+*.exe
+*.lnk
+
+# Rust build artifacts
+reader/target/
+
+# Local caches & personal settings
+*_cache.json
+prices_models.json
+settings.json
