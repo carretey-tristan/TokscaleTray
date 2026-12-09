@@ -1,9 +1,9 @@
 # Tokscale Tray
 
-Windows systray icon + panel for AI coding token usage and cost (OpenCode, Claude Desktop / Claude Code, Codex).
-Reads local data directly; network calls: the daily LiteLLM price table and the plan-limit endpoints below.
+Icône systray Windows et panneau natif pour suivre en temps réel ses coûts, tokens et limites d'abonnement IA (Claude Desktop / Claude Code, Codex / ChatGPT, OpenCode, Antigravity).  
+Lit directement les données locales ; les seuls appels réseau concernent la table de prix LiteLLM (quotidienne) et les endpoints de limites ci-dessous.
 
-## Run
+## Lancement
 
 ```bat
 pip install -r requirements.txt
@@ -11,150 +11,86 @@ cd reader && cargo build --release && cd ..
 run.bat
 ```
 
-The Rust build is optional: without `reader/target/release/tokscale-reader.exe` the app uses the Python readers
-(same rows, ~20× slower).
+La compilation Rust est optionnelle : sans `reader/target/release/tokscale-reader.exe`, l'application utilise les lecteurs Python (mêmes données, ~20× plus lent).
 
-- **Icon** (drawn for the taskbar's 16 px: no tile, bold digits as large as it allows — condensed for three —,
-  white or dark after the taskbar theme, a full-width meter under them, smoothed 4x): today's cost (the meter: the most-used limit), the most-used limit,
-  Antigravity's most-used window, a client's most-used window ("plus haute": Claude, ChatGPT, Antigravity · Gemini…)
-  or any window of any client shown (Claude 5 h, ChatGPT semaine…), as a % in the panel's used / remaining view; its bar takes the accent colour ≥ 50 % used, red ≥ 80 %.
-  Chosen in *personnaliser → icône* (with a preview) or the right-click menu, both
-  built from the limits read (older settings are converted). Below $1 the cost mode shows the Tokscale mark.
-  **Hover**: today's cost/tokens + the limits shown.
-- **Click**: the native panel above the tray (Tkinter inside the tray process — opens in ~40 ms, no browser); it is
-  the whole interface:
-  - next to the logo, the streak flame: consecutive days with activity over the whole history (past days read
-    once a day, then only today is checked); lit in fire colours once today is active, grey while today still
-    has to keep it;
-  - cost and tokens for today / 7 / 30 / 90 days / all, with the change vs the previous period *up to the same point
-    in time*, what prompt caching saved, input / output / cache;
-  - activity chart per hour / day / week: the current bucket in the accent; a dotted line marks the average per
-    active bucket (hover a bar for its own value); when a few big days would flatten the rest, the scale stops at
-    1.6 x the 90th percentile and those bars are cut (a notch near their top); time axis with hours (the date at
-    midnight), weekdays (7 days), a date a week (30 days) or month names. The mouse wheel (or a sideways scroll)
-    over it moves back and forth through the whole history, a sixth of the period per notch; once scrolled back the
-    corner shows the dates shown, and the view is back to now at the next opening. Below, for what is shown: peak,
-    average per active bucket, and the total once scrolled back (at now it is the amount at the top), each in $ with its tokens under it (hovering a bar gives both too). The hourly history before today is read once a day (`data.history()`), and the streak
-    flame counts its days;
-  - Claude + Codex limits (used ⇄ remaining; the notch on each meter marks a steady pace, hover for the elapsed
-    share; "vide vers … à ce rythme" warning);
-  - split by client, model, project or session: 6 rows, *+ N autres* shows as many as the screen holds, the wheel
-    scrolls, hovering a row shows its details (messages, input / output, cache; a session's start, length, project).
-  A period not read yet shows as a pulsing skeleton of the previous one (same layout and height) until it arrives.
-  Long texts are shortened rather than cut ("réinit. jeu. 15:00", "vide vers jeu. 11:55"); hovering a split row
-  shows its full name and details under the list.
-  Opens on the figures in memory (today is kept current by the tray), refreshes every minute while open; *↻ maj
-  20:12* (bottom right) reads everything again at once, and the *↻* next to *limites* the limits alone, the limits too past their 5-min cache (unless a vendor is
-  backing off, and not more than once per 30 s; same as *Actualiser* in the right-click menu); closes on
-  outside click, Esc, or a second click on the icon. Follows the Windows light/dark theme.
-- **Motion**: the panel slides and fades in; numbers count up, bars and meters grow; changing period or a refresh
-  morphs from the figures on screen; the amber underline glides between tabs. One ~60 fps tween timeline, ~6 ms per
-  frame, running only during a transition (no CPU when idle).
-- **Notifications**: Windows toast when a live limit crosses 80 % and 95 % (once per window); toggle in the right-click menu.
-- **Colours** (right-click menu): *Thème* — automatique (follows Windows), sombre, clair — and *Couleur d'accent* —
-  ambre, vert, turquoise, bleu, violet, rose (in hue order) — for the tab underline, the current bar and the logo pointer (panel and
-  icon); amber / vermilion stay reserved for limits needing attention. Every text colour reads at ≥ 4.5:1 (WCAG AA,
-  checked by `test_tray.py`); numbers stay joined to their units when a line wraps.
-- **Personnaliser** (button at the bottom of the panel) — a settings page inside the panel, in four short tabs, with
-  one kind of control per kind of choice: a switch for on / off (the whole row clicks), a segmented control for a
-  few values (the accent pill glides to the choice), swatches for colours — rounded shapes are drawn by PIL at 4x and scaled
-  down (`Panel._shape`, cached per size and colour), since Tk's canvas draws curves without anti-aliasing:
-  - *panneau*: show / hide each block (cost, activity chart, input · output · cache, cache savings, limits, split)
-    and reorder them with ↑ ↓; text size 90–130 % (the whole layout scales), width, split rows (4 / 6 / 10),
-    animations, and launch at Windows login (*lancer au démarrage*, also in the right-click menu; registers under
-    `HKCU\...\Run` and cleans up any legacy Startup shortcut);
-  - *couleurs*: background — auto or one of 11 soft vertical gradients: graphite, nuit, océan, forêt, ardoise,
-    prune, braise, aube, papier, brume, sable (small texts are nudged until they read at ≥ 4.5:1 on both ends of
-    the gradient; `test_tray.py` checks every background); the theme row (Windows / sombre / clair) only with the
-    auto background, a preset bringing its own; the accent (it also colours limits needing attention — ≥ 50 %
-    used, run-out warnings, the icon meter —; critical ≥ 80 % stays red);
-  - *limites*: used / remaining; the style — *séparées* (a meter per window, its reset and pace), *une barre* (one
-    bar per client, 5 h values and warning above it, the week's below), *anneaux* (a ring per client, Apple-Fitness
-    style, centred side by side with the client's short name under it: 5 h outside, the week inside a little
-    dimmer, on a track tinted with its colour, round ends, each with its pace tick; the hovered arc (5 h or
-    week) thickens around its own circle (its own short tween) and the client's name lights up; no figures until hovered — an arc gives its window's %, reset or run-out on
-    the line under the rings, the centre the whole client with its source; idle, that line keeps the run-out
-    warnings) or *compact* (a line per
-    client: "5 h 45 %" over a thin meter per window, run-outs on a line of their own; hovering a client shows where
-    its figures come from); Windows alerts, and a switch per client and window: a hidden window
-    leaves the panel, the icon ("–" if it was the one shown), the tooltip and the alerts;
-  - *icône*: a live preview of the tray icon, then today's cost, the most-used limit (Antigravity's), or per
-    client its most-used window ("max") or one window; and how often the tray refreshes the icon, tooltip and
-    alerts: every 1 / 2 / 5 / 15 min (also *Actualisation auto* in the right-click menu; the limits are asked
-    for at most every 5 min whatever the interval).
-- Choices are saved in `settings.json`, shared by the icon, its tooltip and the panel. The file can be edited by hand:
-  every value is validated when read (unknown keys, colours that are not `#rrggbb`, bad block lists fall back to the
-  defaults).
-- `install_startup.bat`: start with Windows (TokscaleTray.exe when built, else the script with pythonw).
-- **TokscaleTray.exe**: `python -m pip install pyinstaller`, then `python build_exe.py` — one file, no console, the
-  Rust reader packed inside, its app icon the Tokscale mark. Settings and caches stay next to the .exe
-  (`data.APP_DIR`), so built in this folder it shares them with a run from source. Its refresh child is the .exe
-  itself (`TokscaleTray.exe refresh <days> <force> <out.json>`), reusing the parent's unpacked files: refreshes
-  cost as from source; only a standalone start unpacks (~2.5 s). Run one of the two, not both (two icons).
+## Fonctionnalités
 
-Footprint: ~18 MB private memory at rest (~28 MB after the panel showed every period and settings tab), down from
-~45–60 MB. Reading and pricing rows peaks at tens of MB, and CPython keeps a peak's heap after freeing it, so every
-refresh runs in a short-lived child (`data.refresh_isolated`: `python data.py refresh <days> <force>`, ~0.26 s) that
-prints only the figures; the tray and the panel never hold rows (in-process fallback if the child fails). The child
-starts fast because sqlite3 / urllib / concurrent.futures are imported where used, and it does not parse the
-LiteLLM table (~9 MB) to price: the entries in use are kept in `prices_models.json` (valid for one version of the
-table, which is still refreshed daily); the hourly history before today is kept for the day in
-`history_cache.json`. When the panel closes its drawing and images (background, anti-aliased shapes, swatches) are
-dropped and redrawn at the next opening; garbage is collected and idle pages go back to Windows (`data.trim_memory`).
+- **Icône systray** (dessinée pour les 16 px de la barre des tâches : sans tuile, chiffres gras les plus grands possibles — condensés à trois caractères —, en blanc ou sombre selon le thème de la barre des tâches, avec une jauge pleine largeur dessous, lissée 4×) :
+  - peut afficher le coût du jour (jauge : limite la plus utilisée), la limite la plus utilisée, celle d'Antigravity, la plus haute d'un client (Claude, ChatGPT, Antigravity · Gemini…) ou une fenêtre précise (Claude 5 h, ChatGPT semaine…), en % utilisé ou restant ;
+  - la jauge prend la couleur d'accent à partir de 50 % utilisé, et passe au rouge à 80 % ;
+  - sélectionnable dans *personnaliser → icône* (avec aperçu en direct) ou via le menu clic droit ; sous 1 $, le mode coût affiche le logo Tokscale ;
+  - **survol** : coût et tokens du jour + limites affichées (raccourci automatiquement pour tenir dans les 127 caractères de Windows).
 
-## Files
+- **Panneau natif** (clic sur l'icône — Tkinter dans le processus du tray, ouverture en ~40 ms, sans navigateur) :
+  - **Flamme de série** à côté du logo : jours consécutifs d'activité sur tout l'historique (allumée dès que la journée est active, grise tant qu'elle reste à maintenir) ;
+  - **Montant & tokens** sur aujourd'hui / 7 / 30 / 90 jours / tout, avec variation par rapport à la période précédente *à la même heure*, économies du cache et détail entrée / sortie / cache ;
+  - **Graphique d'activité** par heure / jour / semaine : barre courante en couleur d'accent, ligne pointillée pour la moyenne des créneaux actifs, écrêtage des pics extrêmes (1,6× le 90ᵉ percentile avec encoche), axe temporel adapté. La molette permet de remonter tout l'historique (par sixième de période). En dessous : pic, moyenne active et total en $ et tokens ;
+  - **Limites d'abonnement** (Claude, ChatGPT, Antigravity) en mode *utilisé ⇄ restant*, avec repère de rythme régulier et avertissement *« vide vers … à ce rythme »* ;
+  - **Répartition** par client, modèle, projet ou session : 6 lignes par défaut, *+ N autres* pour déplier selon la hauteur d'écran, défilement à la molette, détail complet au survol ;
+  - s'ouvre immédiatement sur les chiffres en mémoire, se rafraîchit chaque minute tant qu'il est ouvert ; *↻ maj* recharge tout (et *↻* à côté de *limites* uniquement les limites) ; se ferme au clic extérieur, avec `Échap` ou par un second clic sur l'icône.
 
-| File | Role |
-|------|------|
-| `data.py` | Readers + pricing (shared); calls the Rust reader, falls back to its own Python readers |
-| `build_exe.py` | Builds TokscaleTray.exe with PyInstaller (icon, Rust reader inside) |
-| `reader/` | Rust reader for Claude, Codex and Antigravity: files in parallel, per-file cache (`reader_cache.json`, reused while a file's size and mtime are unchanged) |
-| `tokscale_tray.py` | Tray icon, tooltip, notifications |
-| `panel.py` | Native panel (Tkinter canvas, runs in the tray process) + the Tokscale mark |
-| `test_tray.py` | Self-check |
+- **Animations** : ouverture en fondu glissé, compteurs et barres animés, transitions fluides entre périodes et onglets (~60 fps, ~6 ms/frame, 0 % CPU au repos).
 
-## Data sources
+- **Notifications Windows** : alerte toast lorsqu'une limite live franchit 80 % puis 95 % (une fois par fenêtre) ; activable depuis le menu clic droit ou *personnaliser → limites*.
 
-| Client | Source |
-|--------|--------|
-| OpenCode (local models) | `~/.local/share/opencode/opencode.db` |
-| OpenCode (Claude), Claude Desktop, Claude Code | `~/.claude/projects/**/*.jsonl` (split by `entrypoint`) |
-| Codex | `~/.codex/sessions`, `~/.codex/archived_sessions` (`*.jsonl`, `*.jsonl.zst`); rate limits from the latest `rate_limits` event |
-| Antigravity (agent, CLI, IDE) | `~/.gemini/antigravity[-cli\|-ide]/conversations/*.db` (protobuf, field map from tokscale; the IDE folder mirrors the agent's conversations — duplicates are merged by response id) |
+- **Personnaliser** (bouton en bas du panneau, 4 onglets) :
+  - *panneau* : afficher / masquer et réordonner les blocs (↑ ↓), taille du texte (90–130 %), largeur, nombre de lignes de répartition (4 / 6 / 10), animations, et **lancer au démarrage** de Windows (aussi dans le menu clic droit ; inscrit dans `HKCU\...\Run` et nettoie un éventuel ancien raccourci du dossier Démarrage) ;
+  - *couleurs* : fond automatique (thème Windows / sombre / clair) ou 11 dégradés doux (*graphite, nuit, océan, forêt, ardoise, prune, braise, aube, papier, brume, sable*) et 6 couleurs d'accent (*ambre, vert, turquoise, bleu, violet, rose*). Tous les textes respectent un contraste ≥ 4,5:1 (WCAG AA, vérifié par `test_tray.py`) ;
+  - *limites* : affichage *utilisé / restant*, 4 styles (*séparées*, *une barre*, *anneaux* façon Apple Fitness, *compact*), alertes Windows, et masquage individuel par client/fenêtre ;
+  - *icône* : aperçu en direct, choix de la métrique affichée et fréquence d'actualisation automatique (1 / 2 / 5 / 15 min, également dans le menu clic droit ; les limites sont interrogées au plus toutes les 5 min).
 
-### Plan limits
+- **Préférences** : enregistrées dans `settings.json` (partagé entre l'icône, l'infobulle et le panneau). Chaque valeur est validée à la lecture (repli sur les valeurs par défaut si invalide).
 
-The ChatGPT plan's limits (read through Codex) are listed as "ChatGPT"; usage stays under "Codex", the app.
+- **Démarrage Windows** : interrupteur intégré *Lancer au démarrage* (registre `HKCU\...\Run`). Le script `install_startup.bat` reste disponible si besoin pour créer un raccourci dans le dossier Démarrage.
 
-Queried live from each vendor's usage endpoint — at most once per 5 min per vendor, through `limits_cache.json`
-shared by the tray and the panel; after a failure it backs off 10 then 20 min (the 429 quota is shared with
-Claude Code / Desktop; Retry-After is honoured; manual refresh still retries after non-429 errors) — with the sign-in
-already on this PC; each token is sent only to its own vendor. When Claude's 8 h access token expires, it is refreshed
-via Anthropic's OAuth endpoint and the rotated tokens are atomically written back to `~/.claude/.credentials.json` so
-the CLI stays signed in.
+- **Exécutable autonome (`TokscaleTray.exe`)** :
+  ```bat
+  python -m pip install pyinstaller
+  python build_exe.py
+  ```
+  Génère un fichier unique sans console embarquant `tokscale-reader.exe` et l'icône Tokscale. `settings.json` et les caches restent à côté de l'`.exe` (`data.APP_DIR`).
 
-| Client | Token | Endpoint |
+## Empreinte mémoire
+
+~18 Mo de mémoire privée au repos (~28 Mo après ouverture de toutes les périodes et onglets). Chaque rafraîchissement tourne dans un sous-processus éphémère (`data.refresh_isolated`, ~0,26 s) afin que le heap CPython soit rendu à Windows dès la lecture terminée. Les entrées de prix utilisées sont mises en cache dans `prices_models.json` (sans relire les ~9 Mo de la table LiteLLM à chaque cycle) et l'historique passé dans `history_cache.json`. À la fermeture du panneau, les images et formes sont libérées (`data.trim_memory`).
+
+## Fichiers
+
+| Fichier | Rôle |
+|---------|------|
+| `data.py` | Lecteurs locaux, pricing LiteLLM, limites d'abonnement (avec auto-refresh OAuth Claude), préférences et démarrage Windows |
+| `tokscale_tray.py` | Icône systray, infobulle, menu clic droit et notifications |
+| `panel.py` | Panneau natif (Canvas Tkinter dans le processus du tray) et page *personnaliser* |
+| `reader/` | Lecteur Rust pour Claude, Codex et Antigravity (lecture parallèle + cache `reader_cache.json`) |
+| `build_exe.py` | Build PyInstaller de `TokscaleTray.exe` (icône + lecteur Rust intégré) |
+| `test_tray.py` | Suite d'auto-vérification (pricing, parité Rust/Python, limites, réglages, contrastes WCAG AA, démarrage Windows) |
+
+## Sources de données
+
+| Client | Source locale |
+|--------|---------------|
+| OpenCode (modèles locaux) | `~/.local/share/opencode/opencode.db` |
+| OpenCode (Claude), Claude Desktop, Claude Code | `~/.claude/projects/**/*.jsonl` (séparés par `entrypoint`) |
+| Codex | `~/.codex/sessions`, `~/.codex/archived_sessions` (`*.jsonl`, `*.jsonl.zst`) |
+| Antigravity (agent, CLI, IDE) | `~/.gemini/antigravity[-cli\|-ide]/conversations/*.db` (protobuf, doublons fusionnés par id de réponse) |
+
+### Limites d'abonnement
+
+Les limites du forfait ChatGPT (lues via Codex) sont affichées sous **ChatGPT** ; l'usage reste sous **Codex**.
+
+Les quotas sont interrogés en direct au plus toutes les 5 min par fournisseur via `limits_cache.json` (backoff 10 puis 20 min en cas d'erreur, respect de `Retry-After` sur `429` ; le bouton *Actualiser* réessaie après 30 s sur les erreurs hors `429`). Chaque jeton n'est envoyé qu'à son fournisseur. Lorsque l'`accessToken` Claude (8 h) expire, `_claude_refresh` échange automatiquement le `refreshToken` auprès de l'endpoint OAuth Anthropic et réécrit atomiquement les jetons renouvelés dans `~/.claude/.credentials.json` afin que le CLI reste connecté.
+
+| Client | Jeton | Endpoint |
 |--------|-------|----------|
 | Claude | `~/.claude/.credentials.json` | `api.anthropic.com/api/oauth/usage` |
 | ChatGPT (Codex) | `~/.codex/auth.json` | `chatgpt.com/backend-api/wham/usage` |
 | Antigravity | `~/.gemini/antigravity/daemon/hub_*.json` | `127.0.0.1:<port>` `LanguageServerService/RetrieveUserQuotaSummary` |
 
-**Antigravity** limits come from its local language server, reachable only while Antigravity runs (port and CSRF
-token in `~/.gemini/antigravity/daemon/hub_*.json`, newest first; old hubs have closed ports): `RetrieveUserQuotaSummary`
-— the data of its own quota screen — gives, per model group (Gemini; Claude and GPT), a 5-hour and a weekly
-bucket, shown as "Antigravity · Gemini" and "Antigravity · Claude/GPT" like Claude and Codex (pace notch, run-out
-warning; "non entamée" for a window not started). The token goes to 127.0.0.1 only, without any proxy; only the
-quota figures and the plan name are kept. Closed: the last reading is shown with "Antigravity fermé", checked again
-every 5 min. The icon can show its most-used bucket; the tooltip shortens itself to fit Windows' 127 characters.
+- **Antigravity** : lu depuis son serveur local (`127.0.0.1`, sans proxy) tant que l'application tourne ; découpe par groupe de modèles (`Antigravity · Gemini`, `Antigravity · Claude/GPT`). Quand l'app est fermée, le dernier relevé reste affiché avec *« Antigravity fermé »*.
+- **En cas d'erreur** (`connexion expirée`, `trop de requêtes`…) : le dernier relevé live (ou snapshot local Codex) reste affiché, marqué `*` dans l'infobulle et *« relevé il y a … »* dans le panneau.
 
-On an error (`connexion expirée`, `trop de requêtes`…) the last live reading is shown instead — or, for Codex, its
-local snapshot if newer — marked `*` in the tooltip and "relevé il y a …" in the panel. Both endpoints are undocumented.
+## Performances & tarification
 
-Reading all history (~8 500 responses): 0.13 s with the Rust reader and its cache (0.9 s the first time), 3 s in Python.
-`test_tray.py` checks that the Rust and Python readers return identical rows.
-
-**Cache savings** (`saved` on every row): the same prompt billed entirely as fresh input — cache reads and writes
-included, so the write premium counts against it — minus the real cost. Ids no table lists are mapped to the model
-serving them (`MODEL_ALIASES`, e.g. `codex-auto-review` → `gpt-5.1-codex-mini`, as tokscale does).
-
-Costs use LiteLLM rates incl. long-context tiers; checked against `tokscale --json`: within 0.5 %.
+- Lecture de tout l'historique (~8 500 réponses) : **0,13 s** avec le lecteur Rust et son cache (~0,9 s à froid), contre ~3 s en Python (`test_tray.py` vérifie l'égalité stricte entre les deux).
+- **Économies du cache** (`saved`) : coût du même prompt facturé entièrement en entrée fraîche (y compris lectures et écritures de cache) moins le coût réel.
+- Tarifs issus de LiteLLM (paliers long-context inclus, `MODEL_ALIASES` pour les modèles sans entrée dédiée), cohérents à ±0,5 % avec `tokscale --json`.
