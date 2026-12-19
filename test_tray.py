@@ -97,6 +97,14 @@ summary = {"response": {"groups": [
     {"displayName": "Claude and GPT models", "buckets": [{"window": "weekly", "remainingFraction": 1},
                                                          {"window": "5h", "remainingFraction": 1}]}]}}
 wins = data._agy_buckets(summary, 1e12)
+# `agy usage --json` (CLI / T3 Code fallback) uses snake_case under command.data.groups: same windows
+cli_summary = {"command": {"name": "usage", "data": {"groups": [
+    {"name": "Gemini Models", "buckets": [
+        {"window": "weekly", "remaining_fraction": 0.75, "reset_time": "2033-05-18T03:33:20Z"},
+        {"window": "5h", "reset_time": "2033-05-18T03:33:20Z"}]},
+    {"name": "Claude and GPT models", "buckets": [{"window": "weekly", "remaining_fraction": 1},
+                                                  {"window": "5h", "remaining_fraction": 1}]}]}}}
+assert data._agy_buckets(cli_summary, 1e12) == wins
 entries = data.by_group([{"client": "Antigravity", "live": True, "error": None, "plan": "Pro", "ts": 1, "windows": wins}])
 assert [e["client"] for e in entries] == ["Antigravity · Gemini", "Antigravity · Claude/GPT"], entries
 assert [(w["label"], w["used"], w["minutes"]) for w in entries[0]["windows"]] == [("5 h", 100.0, 300), ("semaine", 25.0, 10080)]

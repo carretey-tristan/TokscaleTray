@@ -86,7 +86,7 @@ Les quotas sont interrogés en direct au plus toutes les 5 min par fournisseur v
 | ChatGPT (Codex) | `~/.codex/auth.json` | `chatgpt.com/backend-api/wham/usage` |
 | Antigravity | `~/.gemini/antigravity/daemon/hub_*.json` | `127.0.0.1:<port>` `LanguageServerService/RetrieveUserQuotaSummary` |
 
-- **Antigravity** : lu depuis son serveur local (`127.0.0.1`, sans proxy) tant que l'application tourne ; découpe par groupe de modèles (`Antigravity · Gemini`, `Antigravity · Claude/GPT`). Quand l'app est fermée, le dernier relevé reste affiché avec *« Antigravity fermé »*.
+- **Antigravity** : lu depuis son serveur local (`127.0.0.1`, sans proxy) tant que l'application tourne, avec repli automatique sur `agy usage --json` (y compris via le `usage-home` de T3 Code sous `~/.t3/userdata/providers/antigravity/*/usage-home`) quand Antigravity Desktop est fermé ; découpe par groupe de modèles (`Antigravity · Gemini`, `Antigravity · Claude/GPT`). Si ni le serveur local ni `agy` ne répondent, le dernier relevé reste affiché avec *« Antigravity fermé »*.
 - **En cas d'erreur** (`connexion expirée`, `trop de requêtes`…) : le dernier relevé live (ou snapshot local Codex) reste affiché, marqué `*` dans l'infobulle et *« relevé il y a … »* dans le panneau.
 
 ## Performances & tarification

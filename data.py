@@ -555,6 +555,7 @@ class AppClosed(OSError):
 # CSRF token are in ~/.gemini/antigravity/daemon/hub_<port>.json. The token goes to 127.0.0.1 only, and only the quota
 # figures and the plan name are kept (the status answer also carries the account's name and e-mail).
 AGY_HUBS = GEMINI_HOME / "antigravity" / "daemon"
+AGY_T3_PROVIDERS = HOME / ".t3" / "userdata" / "providers" / "antigravity"
 AGY_RPC = "/exa.language_server_pb.LanguageServerService/"
 AGY_WINDOWS = {"5h": 300, "weekly": 10080}  # bucket "window" -> minutes
 
@@ -567,44 +568,105 @@ def _agy_group(name):
 
 
 def _agy_buckets(summary, now_ms):
-    """The quota screen of Antigravity (RetrieveUserQuotaSummary): per model group, a 5-hour and a weekly bucket.
-    A bucket without resetTime has not been started: nothing used yet."""
+    """Quotas from either the local language server (RetrieveUserQuotaSummary, camelCase) or `agy usage --json`
+    (snake_case): per model group, a 5-hour and a weekly bucket. A bucket without reset time has not been started."""
+    groups = (summary.get("response") or {}).get("groups") if isinstance(summary.get("response"), dict) else None
+    if groups is None:
+        groups = ((summary.get("command") or {}).get("data") or {}).get("groups")
     wins = []
-    for g in (summary.get("response") or {}).get("groups") or []:
+    for g in groups or []:
+        gname = _agy_group(str(g.get("displayName") or g.get("name") or "?"))
         for b in g.get("buckets") or []:
             minutes = AGY_WINDOWS.get(b.get("window"), 0)
-            reset = _iso_ms(b["resetTime"]) if b.get("resetTime") else 0
-            used = (1 - float(b.get("remainingFraction", 0))) * 100  # omitted when 0: an exhausted bucket
-            wins.append({**_window(minutes, used, reset, now_ms), "group": _agy_group(str(g.get("displayName", "?")))})
+            rt = b.get("resetTime") or b.get("reset_time")
+            reset = _iso_ms(rt) if rt else 0
+            rem = b["remainingFraction"] if "remainingFraction" in b else b.get("remaining_fraction", 0)
+            used = (1 - float(rem)) * 100  # omitted when 0: an exhausted bucket
+            wins.append({**_window(minutes, used, reset, now_ms), "group": gname})
     return sorted(wins, key=lambda w: w["minutes"])  # 5 h before the week, as for Claude and Codex
 
 
-def _antigravity_live(now_ms):
-    hubs = sorted(AGY_HUBS.glob("hub_*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
-    if not hubs:
-        raise FileNotFoundError("Antigravity not installed")
-    import urllib.request
-    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # local call: never through a proxy
+def _agy_cli_exe():
+    import shutil
+    found = shutil.which("agy")
+    if found:
+        return found
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        p = Path(local) / "agy" / "bin" / "agy.exe"
+        if p.exists():
+            return str(p)
+    return None
 
-    def call(hub, method):
-        req = urllib.request.Request(f"http://127.0.0.1:{int(hub['httpPort'])}{AGY_RPC}{method}",
-                                     data=b'{"metadata": {"ideName": "antigravity", "extensionName": "antigravity"}}',
-                                     headers={"Content-Type": "application/json", "Connect-Protocol-Version": "1",
-                                              "X-Codeium-Csrf-Token": str(hub["csrfToken"])})
-        with direct.open(req, timeout=2) as r:
-            return json.loads(r.read())
 
-    for fp in hubs[:6]:  # newest first; hubs left by earlier runs have a closed port
+def _agy_cli_homes():
+    """Homes containing an `agy` OAuth token (T3 Code's usage-home and/or the user's HOME), newest token first."""
+    candidates = [HOME]
+    if AGY_T3_PROVIDERS.exists():
+        candidates += [p / "usage-home" for p in AGY_T3_PROVIDERS.iterdir() if p.is_dir()]
+    found = []
+    for h in candidates:
+        tok = h / ".gemini" / "antigravity-cli" / "antigravity-oauth-token"
         try:
-            hub = json.loads(fp.read_text(encoding="utf-8"))
-            wins = _agy_buckets(call(hub, "RetrieveUserQuotaSummary"), now_ms)
-        except (OSError, ValueError, KeyError, TypeError):
+            if tok.is_file():
+                found.append((tok.stat().st_mtime, h))
+        except OSError:
+            pass
+    return [h for _, h in sorted(found, key=lambda x: x[0], reverse=True)]
+
+
+def _antigravity_cli_live(now_ms):
+    """Fallback when Antigravity Desktop is closed (e.g. using T3 Code): query `agy usage --json` directly."""
+    exe = _agy_cli_exe()
+    homes = _agy_cli_homes() if exe else []
+    if not exe or not homes:
+        return None
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    for h in homes:
+        env = {**os.environ, "HOME": str(h), "USERPROFILE": str(h)}
+        try:
+            r = subprocess.run([exe, "usage", "--json"], capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", env=env, timeout=15, creationflags=flags)
+            if r.returncode != 0 or not r.stdout.strip():
+                continue
+            wins = _agy_buckets(json.loads(r.stdout), now_ms)
+            if wins:
+                return {"plan": None, "ts": now_ms, "windows": wins}
+        except (OSError, ValueError, subprocess.SubprocessError):
             continue
-        try:  # the plan name only, for the header ("Google AI Pro")
-            plan = ((call(hub, "GetUserStatus").get("userStatus") or {}).get("userTier") or {}).get("name")
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            plan = None
-        return {"plan": plan, "ts": now_ms, "windows": wins}
+    return None
+
+
+def _antigravity_live(now_ms):
+    hubs = sorted(AGY_HUBS.glob("hub_*.json"), key=lambda p: p.stat().st_mtime, reverse=True) if AGY_HUBS.exists() else []
+    if hubs:
+        import urllib.request
+        direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # local call: never through a proxy
+
+        def call(hub, method):
+            req = urllib.request.Request(f"http://127.0.0.1:{int(hub['httpPort'])}{AGY_RPC}{method}",
+                                         data=b'{"metadata": {"ideName": "antigravity", "extensionName": "antigravity"}}',
+                                         headers={"Content-Type": "application/json", "Connect-Protocol-Version": "1",
+                                                  "X-Codeium-Csrf-Token": str(hub["csrfToken"])})
+            with direct.open(req, timeout=2) as r:
+                return json.loads(r.read())
+
+        for fp in hubs[:6]:  # newest first; hubs left by earlier runs have a closed port
+            try:
+                hub = json.loads(fp.read_text(encoding="utf-8"))
+                wins = _agy_buckets(call(hub, "RetrieveUserQuotaSummary"), now_ms)
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+            try:  # the plan name only, for the header ("Google AI Pro")
+                plan = ((call(hub, "GetUserStatus").get("userStatus") or {}).get("userTier") or {}).get("name")
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                plan = None
+            return {"plan": plan, "ts": now_ms, "windows": wins}
+    cli = _antigravity_cli_live(now_ms)
+    if cli:
+        return cli
+    if not hubs and not _agy_cli_exe():
+        raise FileNotFoundError("Antigravity not installed")
     raise AppClosed("Antigravity is not running")
 
 
@@ -633,7 +695,10 @@ def _limit(client, live, now_ms, cache, fallback=None, force=False):
         return _expire(c["entry"], now_ms)
     wait, fails = LIMITS_TTL_MS, 0
     try:
-        entry = c["good"] = {"client": client, "live": True, "error": None, **live(now_ms)}
+        ans = live(now_ms)
+        if not ans.get("plan") and c.get("good"):
+            ans = {**ans, "plan": c["good"].get("plan")}
+        entry = c["good"] = {"client": client, "live": True, "error": None, **ans}
     except FileNotFoundError:
         return None
     except (PermissionError, OSError, ValueError, KeyError, TypeError, AttributeError) as e:  # HTTPError is an OSError
