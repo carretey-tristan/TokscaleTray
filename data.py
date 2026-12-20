@@ -623,7 +623,7 @@ def _antigravity_cli_live(now_ms):
         return None
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     for h in homes:
-        env = {**os.environ, "HOME": str(h), "USERPROFILE": str(h)}
+        env = {**os.environ, "HOME": str(h), "USERPROFILE": str(h), "AGY_CLI_DISABLE_AUTO_UPDATE": "1"}
         try:
             r = subprocess.run([exe, "usage", "--json"], capture_output=True, text=True, encoding="utf-8",
                                errors="replace", env=env, timeout=15, creationflags=flags)
